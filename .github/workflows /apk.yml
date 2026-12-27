@@ -1,0 +1,75 @@
+name: Build APK
+on: [push, workflow_dispatch]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: '8.7'}
+      - name: Create project
+        run: |
+          M=app/src/main
+          mkdir -p $M/assets $M/res/drawable-nodpi $M/java/com/mygame
+          cp freefire-minecraft-gta6.html $M/assets/index.html
+          cp logo.jpg $M/res/drawable-nodpi/icon.jpg
+          curl -fL https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js -o $M/assets/three.min.js
+          sed -i 's#https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js#three.min.js#' $M/assets/index.html
+          cat > settings.gradle <<'X'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          X
+          cat > app/build.gradle <<'X'
+          plugins { id 'com.android.application' version '8.5.2' }
+          android {
+            namespace 'com.mygame'
+            compileSdk 34
+            defaultConfig { applicationId 'com.mygame'; minSdk 24; targetSdk 34; versionCode 1; versionName '1.0' }
+          }
+          X
+          cat > $M/AndroidManifest.xml <<'X'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <application android:label="Free Fire × Minecraft = GTA 6" android:icon="@drawable/icon" android:hardwareAccelerated="true">
+              <activity android:name=".Main" android:exported="true"
+                android:configChanges="orientation|screenSize|keyboardHidden"
+                android:screenOrientation="sensorLandscape"
+                android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          X
+          cat > $M/java/com/mygame/Main.java <<'X'
+          package com.mygame;
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.view.View;
+          import android.webkit.*;
+          public class Main extends Activity {
+            protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              WebView w = new WebView(this);
+              WebSettings s = w.getSettings();
+              s.setJavaScriptEnabled(true);
+              s.setDomStorageEnabled(true);
+              s.setAllowFileAccess(true);
+              s.setMediaPlaybackRequiresUserGesture(false);
+              w.setWebChromeClient(new WebChromeClient());
+              setContentView(w);
+              w.loadUrl("file:///android_asset/index.html");
+            }
+            public void onWindowFocusChanged(boolean f) {
+              super.onWindowFocusChanged(f);
+              if (f) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+            }
+          }
+          X
+      - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with: {name: game-apk, path: app/build/outputs/apk/debug/app-debug.apk}
